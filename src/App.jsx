@@ -100,6 +100,21 @@ function App() {
     }
   };
 
+  const handleEditHabit = (id, newName) => {
+    const trimmedName = newName.trim();
+    if (!trimmedName) return; // Don't allow empty names
+    
+    setHabits(habits.map(habit => {
+      if (habit.id !== id) return habit;
+      
+      return {
+        ...habit,
+        name: trimmedName,
+        emoji: suggestEmoji(trimmedName), // Update emoji based on new name
+      };
+    }));
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50">
       <div className="container mx-auto px-4 py-8 max-w-7xl">
@@ -144,6 +159,7 @@ function App() {
           habits={habits}
           onToggle={handleToggleHabit}
           onDelete={handleDeleteHabit}
+          onEdit={handleEditHabit}
         />
 
         {/* Footer Stats */}
