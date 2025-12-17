@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import HabitItem from './components/HabitItem';
+import MonthlyGrid from './components/MonthlyGrid';
 import { suggestEmoji } from './utils/emojiSuggestions';
-import { loadHabits, saveHabits, getTodayDate, getYesterdayDate } from './utils/storage';
+import { loadHabits, saveHabits, getTodayDate, calculateStreak } from './utils/storage';
 
 function App() {
   const [habits, setHabits] = useState([]);
@@ -24,22 +24,26 @@ function App() {
     }
   }, [habits, hasLoaded]);
 
-  // Check for midnight reset periodically
+  // Recalculate streaks when date changes (no reset, just update streaks)
   useEffect(() => {
-    const checkMidnightReset = () => {
-      const loadedHabits = loadHabits();
-      setHabits(loadedHabits);
+    const updateStreaks = () => {
+      setHabits(prevHabits => 
+        prevHabits.map(habit => ({
+          ...habit,
+          streak: calculateStreak(habit.completions || {}, getTodayDate()),
+        }))
+      );
     };
 
-    // Check every minute
-    const interval = setInterval(checkMidnightReset, 60000);
+    // Check every minute to update streaks if needed
+    const interval = setInterval(updateStreaks, 60000);
     
     // Also check when window regains focus
-    window.addEventListener('focus', checkMidnightReset);
+    window.addEventListener('focus', updateStreaks);
 
     return () => {
       clearInterval(interval);
-      window.removeEventListener('focus', checkMidnightReset);
+      window.removeEventListener('focus', updateStreaks);
     };
   }, []);
 
@@ -53,56 +57,39 @@ function App() {
       id: Date.now().toString(),
       name: trimmedValue,
       emoji: suggestEmoji(trimmedValue),
-      completedToday: false,
+      completions: {}, // Object with dates as keys: { "2024-01-15": true, ... }
       streak: 0,
-      lastCompletedDate: null,
     };
 
     setHabits([...habits, newHabit]);
     setInputValue('');
   };
 
-  const handleToggleHabit = (id) => {
+  const handleToggleHabit = (id, date = null) => {
+    // If no date provided, default to today (for backward compatibility)
+    const targetDate = date || getTodayDate();
+    
     setHabits(habits.map(habit => {
       if (habit.id !== id) return habit;
 
-      const today = getTodayDate();
-      const yesterday = getYesterdayDate();
-      const wasCompleted = habit.completedToday;
+      const completions = { ...(habit.completions || {}) };
+      const wasCompleted = completions[targetDate] || false;
       const isCompleting = !wasCompleted;
 
-      let newStreak = habit.streak;
-      let lastCompletedDate = habit.lastCompletedDate;
-
+      // Toggle completion for the specific date
       if (isCompleting) {
-        // Completing the habit today
-        if (lastCompletedDate === yesterday) {
-          // Completed yesterday, increment streak
-          newStreak = habit.streak + 1;
-        } else if (lastCompletedDate !== today) {
-          // First time completing or streak was broken, start/restart streak
-          newStreak = 1;
-        }
-        // If lastCompletedDate === today, we're already marked as completed, so no change
-        lastCompletedDate = today;
+        completions[targetDate] = true;
       } else {
-        // Uncompleting the habit today
-        if (lastCompletedDate === today) {
-          // If we uncomplete today, we need to adjust the streak
-          // Since we can't track all historical dates, we'll reduce by 1 if streak > 0
-          // This is a simplification - ideally we'd track all completion dates
-          if (newStreak > 0) {
-            newStreak = Math.max(0, newStreak - 1);
-          }
-          lastCompletedDate = null;
-        }
+        delete completions[targetDate];
       }
+
+      // Recalculate streak based on all completions
+      const newStreak = calculateStreak(completions, getTodayDate());
 
       return {
         ...habit,
-        completedToday: isCompleting,
+        completions,
         streak: newStreak,
-        lastCompletedDate,
       };
     }));
   };
@@ -115,7 +102,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50">
-      <div className="container mx-auto px-4 py-8 max-w-2xl">
+      <div className="container mx-auto px-4 py-8 max-w-7xl">
         {/* Header */}
         <header className="text-center mb-8">
           <h1 className="text-4xl font-bold text-gray-800 mb-2">
@@ -152,32 +139,18 @@ function App() {
           </div>
         </form>
 
-        {/* Habits List */}
-        <div className="space-y-3">
-          {habits.length === 0 ? (
-            <div className="text-center py-12 px-4 rounded-2xl bg-white/50 backdrop-blur-sm">
-              <div className="text-5xl mb-4">🌱</div>
-              <p className="text-gray-600 text-lg">
-                No habits yet. Start by adding your first habit above!
-              </p>
-            </div>
-          ) : (
-            habits.map(habit => (
-              <HabitItem
-                key={habit.id}
-                habit={habit}
-                onToggle={handleToggleHabit}
-                onDelete={handleDeleteHabit}
-              />
-            ))
-          )}
-        </div>
+        {/* Monthly Grid View */}
+        <MonthlyGrid
+          habits={habits}
+          onToggle={handleToggleHabit}
+          onDelete={handleDeleteHabit}
+        />
 
         {/* Footer Stats */}
         {habits.length > 0 && (
           <div className="mt-8 text-center text-sm text-gray-500">
             <p>
-              {habits.filter(h => h.completedToday).length} of {habits.length} completed today
+              {habits.filter(h => h.completions?.[getTodayDate()]).length} of {habits.length} completed today
             </p>
           </div>
         )}
